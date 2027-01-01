@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime};
 use super::{DeletionEvent, Event, SetEvent};
 
 pub struct Actions {
-    pub config: Configuration,
+    config: Configuration,
 }
 
 pub enum Expiry {

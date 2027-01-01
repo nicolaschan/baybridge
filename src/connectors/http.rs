@@ -57,11 +57,11 @@ impl HttpConnection {
         }
     }
 
-    pub fn url(&self) -> &url::Url {
+    pub(crate) fn url(&self) -> &url::Url {
         &self.url
     }
 
-    pub async fn set(&self, payload: Signed<Event>) -> Result<()> {
+    pub(crate) async fn set(&self, payload: Signed<Event>) -> Result<()> {
         let verifying_key_string = encode_verifying_key(&payload.verifying_key());
         let url = self.url.join(&format!("keyspace/{verifying_key_string}"))?;
         debug!("Setting {} on {}", payload.inner.name(), url.as_str());
@@ -70,7 +70,11 @@ impl HttpConnection {
         Ok(())
     }
 
-    pub async fn get(&self, verifying_key: &VerifyingKey, name: &Name) -> Result<RelevantEvents> {
+    pub(crate) async fn get(
+        &self,
+        verifying_key: &VerifyingKey,
+        name: &Name,
+    ) -> Result<RelevantEvents> {
         let verifying_key_string = encode_verifying_key(verifying_key);
         let url = self
             .url
@@ -81,7 +85,7 @@ impl HttpConnection {
         response.json::<RelevantEvents>().await.map_err(Into::into)
     }
 
-    pub async fn namespace(&self, name: &str) -> Result<NamespaceResponse> {
+    pub(crate) async fn namespace(&self, name: &str) -> Result<NamespaceResponse> {
         let url = self.url.join(&format!("namespace/{name}"))?;
         debug!("Sending request to {}", url.as_str());
         let request_future = self.client.get(url.as_str()).send();
@@ -89,7 +93,7 @@ impl HttpConnection {
         response.json().await.map_err(Into::into)
     }
 
-    pub async fn state_hash(&self) -> Result<StateHash> {
+    pub(crate) async fn state_hash(&self) -> Result<StateHash> {
         let url = self.url.join("sync/state")?;
         debug!("Sending request to {}", url.as_str());
         let request_future = self.client.get(url.as_str()).send();
@@ -97,7 +101,7 @@ impl HttpConnection {
         response.json().await.map_err(Into::into)
     }
 
-    pub async fn sync_events(&self) -> Result<SyncEvents> {
+    pub(crate) async fn sync_events(&self) -> Result<SyncEvents> {
         let url = self.url.join("sync/events")?;
         debug!("Sending request to {}", url.as_str());
         let request_future = self.client.get(url.as_str()).send();
@@ -105,7 +109,7 @@ impl HttpConnection {
         response.json().await.map_err(Into::into)
     }
 
-    pub async fn get_immutable(&self, hash: &blake3::Hash) -> Result<ContentBlock> {
+    pub(crate) async fn get_immutable(&self, hash: &blake3::Hash) -> Result<ContentBlock> {
         let url = self.url.join(&format!("immutable/{hash}"))?;
         debug!("Sending request to {}", url.as_str());
         let request_future = self.client.get(url.as_str()).send();
@@ -113,7 +117,7 @@ impl HttpConnection {
         response.json().await.map_err(Into::into)
     }
 
-    pub async fn set_immutable(&self, data: ContentBlock) -> Result<blake3::Hash> {
+    pub(crate) async fn set_immutable(&self, data: ContentBlock) -> Result<blake3::Hash> {
         let url = self.url.join("immutable")?;
         debug!("Setting immutable data on {}", url.as_str());
         let request_future = self.client.post(url.as_str()).json(&data).send();

@@ -2,10 +2,8 @@ use std::{path::PathBuf, str::FromStr};
 
 use anyhow::Result;
 use baybridge::{
-    client::{Actions, Expiry},
-    configuration::Configuration,
-    connectors::{connection::Connection, http::HttpConnection},
-    crypto::encode::encode_verifying_key,
+    client::{Actions, Expiry, encode_verifying_key},
+    configuration::{Configuration, Connection, HttpConnection},
     models::{Name, Value},
     server::http::start_http_server,
 };
@@ -67,16 +65,12 @@ async fn main() -> Result<()> {
     } else {
         cli.server
     };
-    let servers = servers
+    let connections = servers
         .iter()
-        .map(|s| {
-            Connection::Http(HttpConnection::new(
-                url::Url::parse(s).expect("Failed to parse server url: {url}"),
-            ))
-        })
-        .collect();
+        .map(|s| url::Url::parse(s).map(|url| Connection::Http(HttpConnection::new(url))))
+        .collect::<Result<Vec<_>, _>>()?;
 
-    let config = Configuration::new(config_dir, servers);
+    let config = Configuration::new(config_dir, connections);
     config.init().await?;
 
     match cli.command {
