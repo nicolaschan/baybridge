@@ -7,5 +7,5 @@ mod value;
 pub use immutable::ContentBlock;
 pub use name::Name;
 pub use namespace::NamespaceValues;
-pub use peer::Peers;
+pub(crate) use peer::Peers;
 pub use value::Value;

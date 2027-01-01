@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use tracing::debug;
 
-use crate::connectors::{connection::Connection, http::HttpConnection};
+pub use crate::connectors::{connection::Connection, http::HttpConnection};
 
 pub struct Configuration {
     base_dir: PathBuf,
@@ -12,16 +12,14 @@ pub struct Configuration {
 impl Default for Configuration {
     fn default() -> Self {
         let base_dir = dirs::data_dir().unwrap_or("/tmp".into()).join("baybridge");
-        let connection = Connection::Http(HttpConnection::new(
-            url::Url::parse("http://localhost:3000").unwrap(),
-        ));
-        Self::new(base_dir, vec![connection])
+        let url = url::Url::parse("http://localhost:3000").unwrap();
+        Self::new(base_dir, vec![Connection::Http(HttpConnection::new(url))])
     }
 }
 
 impl Configuration {
-    pub fn new(base_dir: PathBuf, connections: Vec<Connection>) -> Configuration {
-        Configuration {
+    pub fn new(base_dir: PathBuf, connections: Vec<Connection>) -> Self {
+        Self {
             base_dir,
             connections,
         }
@@ -33,19 +31,19 @@ impl Configuration {
         Ok(())
     }
 
-    pub fn signing_key_path(&self) -> PathBuf {
+    pub(crate) fn signing_key_path(&self) -> PathBuf {
         self.base_dir.join("private_signing_key")
     }
 
-    pub fn get_connections(&self) -> &Vec<Connection> {
+    pub(crate) fn get_connections(&self) -> &[Connection] {
         &self.connections
     }
 
-    pub fn server_database_path(&self) -> PathBuf {
+    pub(crate) fn server_database_path(&self) -> PathBuf {
         self.base_dir.join("server.sqlite")
     }
 
-    pub fn immutable_store_path(&self) -> PathBuf {
+    pub(crate) fn immutable_store_path(&self) -> PathBuf {
         self.base_dir.join("immutable_store")
     }
 }
