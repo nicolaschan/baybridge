@@ -23,6 +23,12 @@ pub struct Actions {
     config: Configuration,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Priority {
+    Now,
+    Explicit(u64),
+}
+
 pub enum Expiry {
     ExpiresAt(u64),
     Ttl(Duration),
@@ -34,51 +40,61 @@ impl Actions {
         Actions { config }
     }
 
+    async fn prepare_signed_event(
+        &self,
+        name: Name,
+        value: Value,
+        expiry: Option<Expiry>,
+        priority: Priority,
+    ) -> Result<Signed<Event>> {
+        let mut crypto_key = CryptoKey::from_config(&self.config).await;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let expires_at = expiry.map(|expiry| match expiry {
+            Expiry::ExpiresAt(timestamp) => timestamp,
+            Expiry::Ttl(ttl) => now + ttl.as_secs(),
+        });
+        Ok(crypto_key.sign(Event::Set(SetEvent {
+            name,
+            value,
+            priority: match priority {
+                Priority::Now => now,
+                Priority::Explicit(value) => value,
+            },
+            expires_at,
+        })))
+    }
+
+    /// Attempt every server once. A single accepted write is sufficient.
     #[builder]
     pub async fn set(
         &self,
         name: Name,
         value: Value,
         expiry: Option<Expiry>,
-        priority: Option<u64>,
+        priority: Priority,
     ) -> Result<()> {
-        let mut crypto_key = CryptoKey::from_config(&self.config).await;
-
-        let now = SystemTime::now();
-        let since_epoch = now
-            .duration_since(UNIX_EPOCH)
-            .expect("Error finding current epoch for expiry cleanup");
-        let unix_timestamp = since_epoch.as_secs();
-
-        let priority = match priority {
-            Some(priority) => priority,
-            None => unix_timestamp,
-        };
-
-        let expires_at = match expiry {
-            Some(expiry) => match expiry {
-                Expiry::ExpiresAt(expires_at) => Some(expires_at),
-                Expiry::Ttl(ttl) => Some(unix_timestamp + ttl.as_secs()),
-            },
-            None => None,
-        };
-
-        let event = Event::Set(SetEvent {
-            name,
-            value,
-            priority,
-            expires_at,
-        });
-        let signed = crypto_key.sign(event);
-
-        let set_futures = self
-            .config
-            .get_connections()
+        let event = self
+            .prepare_signed_event(name, value, expiry, priority)
+            .await?;
+        let connections = self.config.get_connections();
+        anyhow::ensure!(!connections.is_empty(), "No Baybridge servers configured");
+        let writes = connections
             .iter()
-            .map(|connection| connection.set(signed.clone()));
-        join_all(set_futures).await;
-
-        Ok(())
+            .map(|connection| connection.set(event.clone()));
+        let results = join_all(writes).await;
+        if results.iter().any(Result::is_ok) {
+            return Ok(());
+        }
+        let failures = connections
+            .iter()
+            .zip(results)
+            .filter_map(|(connection, result)| {
+                result
+                    .err()
+                    .map(|error| format!("{}: {error:#}", connection.url()))
+            })
+            .collect::<Vec<_>>();
+        anyhow::bail!("All Baybridge writes failed: {}", failures.join("; "))
     }
 
     pub async fn delete(&self, name: Name) -> Result<()> {
