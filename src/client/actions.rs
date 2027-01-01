@@ -12,7 +12,7 @@ use crate::{
 use anyhow::Result;
 use bon::bon;
 use ed25519_dalek::VerifyingKey;
-use futures::future::join_all;
+use futures::{Stream, future::join_all};
 
 use super::{DeletionEvent, Event, SetEvent, namespace, unix_timestamp};
 
@@ -143,6 +143,17 @@ impl Actions {
         let responses = join_all(namespace_futures).await;
         namespace::resolve_values(responses.iter().flatten(), unix_timestamp())
             .ok_or_else(|| anyhow::anyhow!("Namespace not found"))
+    }
+
+    /// Emit the first successful snapshot, then a complete snapshot whenever
+    /// the resolved values change. Servers are polled independently.
+    /// Dropping the stream cancels pending reads.
+    pub fn namespace_updates<'a>(
+        &'a self,
+        name: &'a str,
+        period: Duration,
+    ) -> impl Stream<Item = NamespaceValues> + 'a {
+        namespace::updates(self.config.get_connections(), name, period)
     }
 
     pub async fn whoami(&self) -> VerifyingKey {
