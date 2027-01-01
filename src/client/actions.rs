@@ -1,9 +1,8 @@
-use std::{collections::HashMap, time::UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
     configuration::Configuration,
-    connectors::http::NamespaceResponse,
-    crdt::merge_events,
+    crdt::winning_event,
     crypto::{
         CryptoKey, Signed,
         encode::{decode_verifying_key, encode_verifying_key},
@@ -14,10 +13,8 @@ use anyhow::Result;
 use bon::bon;
 use ed25519_dalek::VerifyingKey;
 use futures::future::join_all;
-use itertools::Itertools;
-use std::time::{Duration, SystemTime};
 
-use super::{DeletionEvent, Event, SetEvent};
+use super::{DeletionEvent, Event, SetEvent, namespace, unix_timestamp};
 
 pub struct Actions {
     config: Configuration,
@@ -120,18 +117,12 @@ impl Actions {
             .iter()
             .map(|conn| conn.get(&verifying_key, name))
             .collect::<Vec<_>>();
-        let combined_events = join_all(relevant_events_futures)
-            .await
-            .into_iter()
-            .filter_map(Result::ok)
-            .flat_map(|events| events.events.into_iter())
-            .collect();
-        // TODO: filter by ttl and verify events
-        let value = merge_events(combined_events);
-        match value {
-            Some(value) => Ok(value),
-            None => Err(anyhow::anyhow!("Value not found")),
-        }
+        let responses = join_all(relevant_events_futures).await;
+        let combined_events = responses.iter().flatten().flat_map(|events| &events.events);
+        // TODO: verify events
+        winning_event(combined_events, unix_timestamp())
+            .and_then(Event::value)
+            .ok_or_else(|| anyhow::anyhow!("Value not found"))
     }
 
     pub async fn get_by_key(&self, verifying_key: &VerifyingKey, name: &Name) -> Result<Value> {
@@ -149,35 +140,9 @@ impl Actions {
             .get_connections()
             .iter()
             .map(|conn| conn.namespace(name));
-        let namespace_responses = join_all(namespace_futures)
-            .await
-            .into_iter()
-            .filter_map(Result::ok)
-            .collect();
-        let merged_namespace = (match NamespaceResponse::merge_vec(namespace_responses) {
-            Some(response) => Ok(response),
-            None => Err(anyhow::anyhow!("Namespace not found")),
-        })?;
-        let event_mapping: HashMap<VerifyingKey, Vec<Signed<Event>>> = merged_namespace
-            .events
-            .into_iter()
-            .map(|event| (event.verifying_key(), event))
-            .into_group_map();
-        let value_mapping = event_mapping
-            .iter()
-            .map(|(k, v)| {
-                let value = merge_events(v.clone());
-                match value {
-                    Some(value) => Ok((*k, value)),
-                    None => Err(anyhow::anyhow!("Value not found")),
-                }
-            })
-            .filter_map(Result::ok)
-            .collect();
-        Ok(NamespaceValues {
-            namespace: merged_namespace.namespace,
-            mapping: value_mapping,
-        })
+        let responses = join_all(namespace_futures).await;
+        namespace::resolve_values(responses.iter().flatten(), unix_timestamp())
+            .ok_or_else(|| anyhow::anyhow!("Namespace not found"))
     }
 
     pub async fn whoami(&self) -> VerifyingKey {
