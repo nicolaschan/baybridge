@@ -2,7 +2,7 @@ use std::{path::PathBuf, str::FromStr};
 
 use anyhow::Result;
 use baybridge::{
-    client::{Actions, Expiry, encode_verifying_key},
+    client::{Actions, Expiry, Priority, encode_verifying_key},
     configuration::{Configuration, Connection, HttpConnection},
     models::{Name, Value},
     server::http::start_http_server,
@@ -35,8 +35,8 @@ enum Commands {
         // Explicit unix timestamp expires at
         #[clap(short, long, group = "expiry")]
         expires_at: Option<u64>,
-        #[clap(short, long)]
-        priority: Option<u64>,
+        #[clap(short, long, default_value = "now", value_parser = parse_priority)]
+        priority: Priority,
     },
     Delete {
         name: String,
@@ -49,6 +49,13 @@ enum Commands {
         name: String,
     },
     Whoami,
+}
+
+fn parse_priority(input: &str) -> Result<Priority, std::num::ParseIntError> {
+    match input {
+        "now" => Ok(Priority::Now),
+        number => number.parse().map(Priority::Explicit),
+    }
 }
 
 #[tokio::main]
@@ -101,7 +108,7 @@ async fn main() -> Result<()> {
                 .name(name)
                 .value(value)
                 .maybe_expiry(expiry)
-                .maybe_priority(priority)
+                .priority(priority)
                 .call()
                 .await?
         }

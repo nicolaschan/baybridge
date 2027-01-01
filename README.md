@@ -19,6 +19,8 @@ baybridge get "$(baybridge whoami)" foo # returns bar
 baybridge namespace foo # shows a mapping: $(baybridge whoami) -> bar
 ```
 
+`baybridge set` defaults to `--priority now`. Use `--priority 42` to set an explicit numeric priority.
+
 ## Design
 
 ### Definitions

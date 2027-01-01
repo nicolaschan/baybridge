@@ -66,7 +66,16 @@ impl HttpConnection {
         let url = self.url.join(&format!("keyspace/{verifying_key_string}"))?;
         debug!("Setting {} on {}", payload.inner.name(), url.as_str());
         let request_future = self.client.post(url.as_str()).json(&payload).send();
-        self.circuit_breaker.call(request_future).await?;
+        let response = match self.circuit_breaker.call(request_future).await {
+            Ok(response) => response,
+            Err(failsafe::Error::Inner(error)) => return Err(error.without_url().into()),
+            Err(failsafe::Error::Rejected) => anyhow::bail!("circuit breaker rejected the write"),
+        };
+        anyhow::ensure!(
+            response.status().is_success(),
+            "write returned HTTP {}",
+            response.status()
+        );
         Ok(())
     }
 
