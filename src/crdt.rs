@@ -1,8 +1,13 @@
-use crate::{client::Event, crypto::Signed, models::Value};
+use crate::{client::Event, crypto::Signed};
 
-pub fn merge_events(events: Vec<Signed<Event>>) -> Option<Value> {
+/// Return the highest-priority event still valid at the given Unix timestamp.
+pub(crate) fn winning_event<'a>(
+    events: impl IntoIterator<Item = &'a Signed<Event>>,
+    now: u64,
+) -> Option<&'a Event> {
     events
-        .iter()
-        .max_by_key(|event| event.inner.priority())
-        .and_then(|event| event.inner.value())
+        .into_iter()
+        .map(|signed| &signed.inner)
+        .filter(|event| event.expires_at().is_none_or(|expiry| expiry > now))
+        .max_by_key(|event| event.priority())
 }

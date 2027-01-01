@@ -4,7 +4,7 @@ use serde_with::base64::Base64;
 use serde_with::serde_as;
 
 #[serde_as]
-#[derive(Clone, Debug, Encode, Decode, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, Deserialize, Serialize)]
 pub struct Value {
     #[serde_as(as = "Base64")]
     bytes: Vec<u8>,

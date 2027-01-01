@@ -16,21 +16,6 @@ pub struct NamespaceResponse {
     pub events: Vec<Signed<Event>>,
 }
 
-impl NamespaceResponse {
-    pub fn merge(&mut self, mut other: NamespaceResponse) {
-        self.events.append(&mut other.events)
-    }
-
-    pub fn merge_vec(namespace_responses: Vec<NamespaceResponse>) -> Option<NamespaceResponse> {
-        let mut namespace_responses = namespace_responses.into_iter();
-        let mut merged = namespace_responses.next()?;
-        for response in namespace_responses {
-            merged.merge(response);
-        }
-        Some(merged)
-    }
-}
-
 pub struct HttpConnection {
     url: url::Url,
     client: reqwest::Client,
@@ -99,7 +84,11 @@ impl HttpConnection {
         debug!("Sending request to {}", url.as_str());
         let request_future = self.client.get(url.as_str()).send();
         let response = self.circuit_breaker.call(request_future).await?;
-        response.json().await.map_err(Into::into)
+        response
+            .error_for_status()?
+            .json()
+            .await
+            .map_err(Into::into)
     }
 
     pub(crate) async fn state_hash(&self) -> Result<StateHash> {
